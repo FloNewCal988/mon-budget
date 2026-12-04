@@ -8,7 +8,8 @@
 <meta name="theme-color" content="#070B14" media="(prefers-color-scheme: dark)">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&display=swap" rel="stylesheet"></noscript>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Mon Budget">
@@ -1108,6 +1109,19 @@ function merge(a, b){
   return out;
 }
 const live = arr => (arr||[]).filter(x=>!x.deleted);
+/* ---- Cache des calculs répétés (index des préférences, lignes par mois, paiements par ligne, dates).
+   Il ne vit que le temps d'un affichage : vidé à chaque modification (touch, setPref), à chaque render()
+   et automatiquement à la fin de la tâche en cours. Rien n'est enregistré, c'est seulement plus rapide. ---- */
+const MEMO = {data:null, sched:false, ms:new Map(), ml:new Map(), ld:new WeakMap(), pref:null, sp:null};
+function resetMemo(){ MEMO.data=S.data; MEMO.sched=false; MEMO.ms.clear(); MEMO.ml.clear(); MEMO.ld=new WeakMap(); MEMO.pref=null; MEMO.sp=null; MEMO.lid=null; MEMO.sli=null; }
+function memo(){ if(MEMO.data!==S.data) resetMemo(); if(!MEMO.sched){ MEMO.sched=true; queueMicrotask(resetMemo); } return MEMO; }
+/* ligne par identifiant (première trouvée, supprimée ou non) ; liveLine : seulement si non supprimée */
+function lineById(id){ const M=memo(); if(!M.lid){ M.lid=new Map(); for(const l of S.data.lines) if(!M.lid.has(l.id)) M.lid.set(l.id,l); } return M.lid.get(id); }
+const liveLine = id => { const l=lineById(id); return l && !l.deleted ? l : (l ? S.data.lines.find(x=>x.id===id && !x.deleted) : undefined); };
+/* identifiants des lignes qui ont au moins un paiement (supprimé ou non) */
+function spendLineIds(){ const M=memo(); if(!M.sli){ M.sli=new Set(); for(const x of S.data.spends||[]) M.sli.add(x.lineId); } return M.sli; }
+/* préférence active par identifiant (équivaut à prefs.find(x=>x.id===id && !x.deleted)) */
+function prefGet(id){ const M=memo(); if(!M.pref){ M.pref=new Map(); for(const p of S.data.prefs) if(!p.deleted && !M.pref.has(p.id)) M.pref.set(p.id,p); } return M.pref.get(id); }
 function seedDefaults(){
   const d=S.data; let n=0;
   for(const k of KEYS) d[k] ||= [];
@@ -1138,14 +1152,19 @@ function seedDefaults(){
   n += seedThemes(d);
   return n;
 }
-const rate = () => Number((S.data.prefs.find(p=>p.id==="rate")||{}).value) || DEFAULT_RATE;
+const rate = () => Number((prefGet("rate")||{}).value) || DEFAULT_RATE;
 const xpf = l => l.cur==="EUR" ? (Number(l.amt)||0)*rate() : (Number(l.amt)||0);
 const accounts = () => live(S.data.accounts).sort((a,b)=>(a.ord??0)-(b.ord??0)||a.name.localeCompare(b.name,"fr"));
 const isSavAcc = name => !!name && !!live(S.data.accounts).find(a=>a.name===name && a.savings);
 const savAccounts = () => accounts().filter(a=>a.savings).map(a=>a.name);
 const accColor = name => (live(S.data.accounts).find(a=>a.name===name)||{}).color || "#8A94A6";
-const monthLines = m => live(S.data.lines).filter(l=>l.m===m).sort((a,b)=>{ const da=lineDate(a), db=lineDate(b);
-  if(da && db && +da!==+db) return da-db; if(!!da!==!!db) return da?-1:1; return (a.ord||0)-(b.ord||0); });
+function monthLines(m){
+  const M=memo(); let L=M.ml.get(m);
+  if(!L){ L=live(S.data.lines).filter(l=>l.m===m).map(l=>[l, lineDate(l)]).sort(([a,da],[b,db])=>{
+      if(da && db && +da!==+db) return da-db; if(!!da!==!!db) return da?-1:1; return (a.ord||0)-(b.ord||0); }).map(x=>x[0]);
+    M.ml.set(m, L); }
+  return L.slice();
+}
 const monthExists = m => live(S.data.months).some(x=>x.id===m) || live(S.data.lines).some(l=>l.m===m);
 const allMonths = () => [...new Set([...live(S.data.months).map(x=>x.id), ...live(S.data.lines).map(l=>l.m)])].sort();
 
@@ -1187,7 +1206,7 @@ let saveTimer=null, syncing=false;
 function setSync(state, txt){ $("syncDot").className="dot "+state; $("syncTxt").textContent=txt; $("syncBox").title = txt || (state==="ok"?"À jour":""); }
 async function cacheLocal(){ try{ ls.set(LS_CACHE, await encryptStr(S.pw, JSON.stringify(S.data), S.cfg.salt)); }catch(e){} }
 function touch(){
-  S.dirty = true; cacheLocal(); setSync("busy","À envoyer…");
+  resetMemo(); S.dirty = true; cacheLocal(); setSync("busy","À envoyer…");
   clearTimeout(saveTimer); saveTimer = setTimeout(sync, 1200);
 }
 async function sync(){
@@ -1329,7 +1348,10 @@ document.addEventListener("visibilitychange", ()=>{
 });
 
 /* ================= OUTILS ================= */
-const norm = s => (s||"").toString().normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().trim();
+const NORM = new Map();
+const norm = s => { s=(s||"").toString(); let r=NORM.get(s);
+  if(r===undefined){ r=s.normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().trim(); if(NORM.size>20000) NORM.clear(); NORM.set(s,r); }
+  return r; };
 const esc = s => (s??"").toString().replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const NF0 = new Intl.NumberFormat("fr-FR",{maximumFractionDigits:0});
 const NF2 = new Intl.NumberFormat("fr-FR",{minimumFractionDigits:0, maximumFractionDigits:2});
@@ -1342,10 +1364,15 @@ const mShift = (m, d) => { let [y,mm]=m.split("-").map(Number); mm+=d; while(mm>
 const calMonth = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");
 /* Mois de paie : le budget de « novembre » commence le jour où arrive la paie (fin octobre) et finit la veille de la paie suivante.
    La date de paie se règle mois par mois ; sans réglage, on prend le jour de paie habituel du mois précédent. */
-const payday = () => { const p=S.data && S.data.prefs.find(x=>x.id==="payday" && !x.deleted); return p ? Number(p.value) : 1; };
+const payday = () => { const p=S.data && prefGet("payday"); return p ? Number(p.value) : 1; };
 const isoDate = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 const dayStart = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 function monthStart(m){
+  if(!S.data) return monthStart0(m);
+  const M=memo(); let d=M.ms.get(m); if(!d){ d=monthStart0(m); M.ms.set(m,d); }
+  return new Date(+d);   // copie : certains appelants modifient la date reçue
+}
+function monthStart0(m){
   const rec = S.data && live(S.data.months).find(x=>x.id===m && x.start);
   if(rec){ const [y,mm,dd]=rec.start.split("-").map(Number); return new Date(y,mm-1,dd); }
   const [y,mm]=m.split("-").map(Number), pd=payday();
@@ -1363,12 +1390,19 @@ const thisMonth = () => S.data ? periodOf(new Date()) : calMonth(new Date());
 /* date réelle d'une ligne « le 27 » dans la période */
 function lineDate(l){
   if(!l.day) return null;
+  const M=memo(), c=M.ld.get(l);
+  if(c && c.day===l.day && c.m===l.m) return new Date(+c.d);
+  const d=lineDate0(l); M.ld.set(l, {day:l.day, m:l.m, d}); return new Date(+d);
+}
+function lineDate0(l){
   const st=monthStart(l.m), en=monthEnd(l.m);
   for(const base of [st, en]){ const last=new Date(base.getFullYear(), base.getMonth()+1, 0).getDate();
     const d=new Date(base.getFullYear(), base.getMonth(), Math.min(l.day,last)); if(d>=st && d<=en) return d; }
   return new Date(en.getFullYear(), en.getMonth(), Math.min(l.day, en.getDate()));
 }
-const fmtD = (d, opt) => d.toLocaleDateString("fr-FR", opt||{day:"numeric", month:"long"}).replace(/^1 /,"1er ");
+const DTF = new Map();
+const fmtD = (d, opt) => { opt=opt||{day:"numeric", month:"long"}; const k=JSON.stringify(opt); let f=DTF.get(k);
+  if(!f) DTF.set(k, f=new Intl.DateTimeFormat("fr-FR", opt)); return f.format(d).replace(/^1 /,"1er "); };
 function parseNum(s){ if(typeof s==="number") return s; s=(s||"").toString().replace(/[\s  ]/g,"").replace(",","."); if(s==="") return NaN; return Number(s); }
 function modal(html, onReady){
   const root=$("modalRoot");
@@ -1478,6 +1512,7 @@ function renderHeader(){
 }
 function render(){
   if(!S.data) return;
+  resetMemo();
   if(S.holdRender){ S.pendingRender=true; return; }   // une ligne est en train d'être glissée
   renderHeader();
   const t = ui.tab;
@@ -1579,9 +1614,9 @@ function openPeriod(m){
   });
 }
 function setMonthStart(m, iso){
-  const now=Date.now(); let rec=S.data.months.find(x=>x.id===m);
+  resetMemo(); const now=Date.now(); let rec=S.data.months.find(x=>x.id===m);
   if(rec){ rec.start=iso; rec.deleted=false; rec.updatedAt=now; } else S.data.months.push(rec={id:m, start:iso, updatedAt:now});
-  const day=Number(iso.slice(8,10));
+  const day=Number(iso.slice(8,10)); resetMemo();
   for(const l of monthLines(m)) if(l.cat==="sal" && l.day!==day){ l.day=day; l.updatedAt=now; }   // la ligne Salaire suit la date de paie
 }
 function dayInfo(l){
@@ -1645,7 +1680,7 @@ function whenBind(bd, id){ const get=segBind(bd,id), seg=bd.querySelector("#"+id
   seg.addEventListener("click", ()=>setTimeout(()=>di.classList.toggle("hidden", get()!=="x")));
   return ()=>{ const v=get(); if(v==="x"){ const [y,m,d]=(di.value||isoDate(new Date())).split("-").map(Number); return new Date(y,m-1,d,12); }
     const d=new Date(); if(v==="1"){ d.setDate(d.getDate()-1); d.setHours(12,0,0,0); } return d; }; }
-const recentMerchants = l => [...new Set(live(S.data.spends).filter(s=>{ const ln=S.data.lines.find(x=>x.id===s.lineId); return ln && norm(ln.label)===norm(l.label); })
+const recentMerchants = l => [...new Set(live(S.data.spends).filter(s=>{ const ln=lineById(s.lineId); return ln && norm(ln.label)===norm(l.label); })
     .sort((a,b)=>(b.at||"").localeCompare(a.at||"")).map(s=>s.merchant).filter(x=>x && x!=="Dépense"))].slice(0,6);
 /* fenêtre de dépense : depuis le bouton + (choix de l'enveloppe) ou depuis une enveloppe (l fixé) */
 function quickSpend(l0){
@@ -1968,7 +2003,12 @@ ${isNew ? secNew() : secEdit()}
    L'app les récupère, les range dans les données chiffrées, puis efface le fichier déposé. */
 const INBOX = "inbox";
 const pendingList = () => live(S.data.pending).sort((a,b)=>(a.at||"").localeCompare(b.at||""));
-const lineSpends = id => live(S.data.spends).filter(s=>s.lineId===id).sort((a,b)=>(a.at||"").localeCompare(b.at||""));
+function lineSpends(id){
+  const M=memo();
+  if(!M.sp){ M.sp=new Map(); for(const s of S.data.spends||[]){ if(s.deleted) continue; let a=M.sp.get(s.lineId); if(!a) M.sp.set(s.lineId, a=[]); a.push(s); }
+    for(const a of M.sp.values()) a.sort((x,y)=>(x.at||"").localeCompare(y.at||"")); }
+  return (M.sp.get(id)||[]).slice();
+}
 const spentOf = id => lineSpends(id).reduce((t,s)=>t+xpf(s),0);
 function parseAmount(raw){
   if(typeof raw==="number") return {amt:-Math.abs(raw), cur:"XPF"};
@@ -2017,17 +2057,17 @@ async function clearInbox(list){
 }
 const fmtWhen = iso => { const d=new Date(iso); if(isNaN(d)) return ""; return d.toLocaleDateString("fr-FR",{weekday:"long", day:"numeric", month:"long"})+" à "+d.toLocaleTimeString("fr-FR",{hour:"2-digit", minute:"2-digit"}); };
 const monthOfIso = iso => { const d=new Date(iso); return isNaN(d) ? ui.month : periodOf(d); };
-const ruleOf = merchant => S.data.prefs.find(p=>p.id==="rule:"+norm(merchant) && !p.deleted);
-const cardAcc = card => { const p=S.data.prefs.find(x=>x.id==="card:"+norm(card) && !x.deleted); if(p) return p.value;
+const ruleOf = merchant => prefGet("rule:"+norm(merchant));
+const cardAcc = card => { const p=prefGet("card:"+norm(card)); if(p) return p.value;
   const n=norm(card); if(!n) return "";
   const ex=accounts().find(a=>{ const k=norm(a.name); return k===n || k===n.replace(/s$/,"") || n.replace(/s$/,"")===k.replace(/s$/,""); }); if(ex) return ex.name;   // « Espèces » → Espèce
   if(/^especes?$|^liquide|^cash/.test(n)) return (accounts().find(a=>/^espece/.test(norm(a.name)))||{}).name||"";
   if(/nouvelle.?caledonie|bnc/.test(n)) return (accounts().find(a=>a.name==="BNC")||{}).name||""; if(/populaire|banque ?pop/.test(n)) return (accounts().find(a=>a.name==="Banque Pop")||{}).name||""; if(/revolut/.test(n)) return (accounts().find(a=>a.name==="Revolut")||{}).name||""; return ""; };
 const envKey = label => "env:"+norm(label);
-const isEnv = l => { const p=S.data.prefs.find(x=>x.id===envKey(l.label) && !x.deleted); return !!(p && p.value); };
+const isEnv = l => { const p=prefGet(envKey(l.label)); return !!(p && p.value); };
 const setEnv = (label, on) => setPref(envKey(label), !!on);
 /* factures à montant variable (électricité, eau…) : montant estimé, puis montant réel quand la facture passe */
-const isVar = l => { const p=S.data.prefs.find(x=>x.id==="var:"+norm(l.label) && !x.deleted); return !!(p && p.value); };
+const isVar = l => { const p=prefGet("var:"+norm(l.label)); return !!(p && p.value); };
 const setVar = (label, on) => setPref("var:"+norm(label), !!on);
 /* moyenne des montants réels des 3 derniers mois pour ce motif */
 function varAvg(label, beforeM){ const L=live(S.data.lines).filter(x=>norm(x.label)===norm(label) && x.m<beforeM && x.done).sort((a,b)=>b.m.localeCompare(a.m)).slice(0,3);
@@ -2059,7 +2099,7 @@ function varPendingHTML(){ const cur=thisMonth(), t=dayStart(new Date());
   const L=[mShift(cur,-1),cur].filter(monthExists).flatMap(monthLines).filter(l=>isVar(l) && !l.done && (()=>{ const d=lineDate(l); return d && d<t; })());
   return L.map(l=>`<button class="tokwarn" data-askreal="${l.id}" style="box-shadow:inset 0 0 0 1.5px var(--accent)"><span class="tw-ic" style="background:var(--accent);color:#fff">F</span><span class="tw-t"><b>Facture à confirmer : ${esc(l.label)}</b><span>Prélevée vers le ${esc(fmtD(lineDate(l)))} · estimée ${fmtF(Math.abs(xpf(l)))}. Touche pour saisir le montant réel.</span></span></button>`).join(""); }
 const anyEnv = () => S.data.prefs.some(x=>x.id.startsWith("env:") && !x.deleted && x.value);
-function setPref(id, value){ const now=Date.now(); const p=S.data.prefs.find(x=>x.id===id); if(p){ p.value=value; p.deleted=false; p.updatedAt=now; } else S.data.prefs.push({id, value, updatedAt:now}); }
+function setPref(id, value){ resetMemo(); const now=Date.now(); const p=S.data.prefs.find(x=>x.id===id); if(p){ p.value=value; p.deleted=false; p.updatedAt=now; } else S.data.prefs.push({id, value, updatedAt:now}); }
 
 function pendingBanner(){
   const n = pendingList().length; if(!n) return "";
@@ -2712,7 +2752,7 @@ function bindBars(el, info){
 /* ================= ALERTES CALENDRIER =================
    Un fichier .ics avec au plus une alerte par jour, à ajouter au calendrier « Budget » de l'iPhone.
    Rien ne part sur internet : le fichier est créé sur l'appareil. */
-const alertPrefs = () => Object.assign({threshold:20000, when:"veille", paie:true, proj:true, bilan:true}, (S.data.prefs.find(p=>p.id==="alerts" && !p.deleted)||{}).value||{});
+const alertPrefs = () => Object.assign({threshold:20000, when:"veille", paie:true, proj:true, bilan:true}, (prefGet("alerts")||{}).value||{});
 function alertItems(m){
   const P=alertPrefs(), byDay=new Map(), today=dayStart(new Date());
   const add=(d, txt, amt)=>{ const k=isoDate(d); if(!byDay.has(k)) byDay.set(k, {d, items:[]}); byDay.get(k).items.push({txt, amt}); };
@@ -2796,7 +2836,7 @@ function openAlerts(m){
 const THEME_COLORS = ["#C9862A","#2E6BB0","#8E4DB8","#24855A","#C2453B","#2A9BA8","#B5527E","#6B7A22"];
 const themes = () => (S.data ? S.data.prefs : []).filter(p=>p.id.startsWith("theme:") && !p.deleted && p.value).map(p=>({id:p.id.slice(6), ...p.value})).sort((a,b)=>(a.ord||0)-(b.ord||0));
 const themeById = id => themes().find(t=>t.id===id);
-const themeOf = l => { if(!l || !l.label) return null; const p=S.data.prefs.find(x=>x.id==="tl:"+norm(l.label) && !x.deleted); return p && p.value ? themeById(p.value) || null : null; };
+const themeOf = l => { if(!l || !l.label) return null; const p=prefGet("tl:"+norm(l.label)); return p && p.value ? themeById(p.value) || null : null; };
 const setTheme = (label, id) => setPref("tl:"+norm(label), id||"");
 const themeTag = t => t ? `<span class="ttag" style="--tc:${esc(t.color)}">${esc(t.name)}</span>` : "";
 /* thèmes de départ, une seule fois */
@@ -2910,12 +2950,12 @@ function holidayList(y){ const e=easter(y), add=(d,n)=>{ const x=new Date(d); x.
     ["ascension","Ascension",add(e,39)],["pentecote","Lundi de Pentecôte",add(e,50)],["nationale","Fête nationale",new Date(y,6,14)],["assomption","Assomption",new Date(y,7,15)],
     ["citoyennete","Fête de la citoyenneté",new Date(y,8,24)],["toussaint","Toussaint",new Date(y,10,1)],["armistice","Armistice 1918",new Date(y,10,11)],["noel","Noël",new Date(y,11,25)]]
     .map(([k,name,date])=>({k,name,date})); }
-const holOff = () => { const p=S.data && S.data.prefs.find(x=>x.id==="holoff" && !x.deleted); return Array.isArray(p&&p.value) ? p.value : []; };
+const holOff = () => { const p=S.data && prefGet("holoff"); return Array.isArray(p&&p.value) ? p.value : []; };
 const holidays = y => { const off=holOff(); return new Set(holidayList(y).filter(h=>!off.includes(h.k)).map(h=>isoDate(h.date))); };
-const workDays = () => { const p=S.data && S.data.prefs.find(x=>x.id==="workdays" && !x.deleted); return Array.isArray(p&&p.value) ? p.value : [1,2,3,4,5]; };
+const workDays = () => { const p=S.data && prefGet("workdays"); return Array.isArray(p&&p.value) ? p.value : [1,2,3,4,5]; };
 const isWorkDay = d => workDays().includes(d.getDay()) && !holidays(d.getFullYear()).has(isoDate(d));
 const ENV_UNITS = [["midi","Par midi travaillé"],["semaine","Par semaine"],["jour","Par jour"],["aucun","Aucun"]];
-function envUnit(label){ const p=S.data.prefs.find(x=>x.id==="envu:"+norm(label) && !x.deleted); if(p) return p.value;
+function envUnit(label){ const p=prefGet("envu:"+norm(label)); if(p) return p.value;
   const n=norm(label); if(/repas|midi|dejeuner|cantine|snack/.test(n)) return "midi"; if(/course|supermarche|alimentation|marche/.test(n)) return "semaine"; return "aucun"; }
 /* ce qu'il reste par midi / semaine / jour jusqu'à la paie (période en cours uniquement) */
 function envAhead(l){
@@ -2933,7 +2973,7 @@ function envAhead(l){
 /* dépenses du quotidien d'une période : paiements et dépenses déduits des lignes, et paiements Apple Pay classés en nouvelle ligne */
 function dailyItems(m, key){
   const out=[];
-  for(const s of live(S.data.spends)) if(s.m===m){ const l=S.data.lines.find(x=>x.id===s.lineId && !x.deleted); if(!l) continue;
+  for(const s of live(S.data.spends)) if(s.m===m){ const l=liveLine(s.lineId); if(!l) continue;
     if(key && norm(l.label)!==key) continue; out.push({d:new Date(s.at||monthStart(m)), v:-xpf(s), lab:s.merchant||"Dépense", sub:l.label, cat:l.cat}); }
   if(!key) for(const l of monthLines(m)) if(l.src && l.done && l.cat!=="vir" && xpf(l)<0) out.push({d:lineDate(l)||monthStart(m), v:-xpf(l), lab:l.label, sub:CAT[l.cat].name, cat:l.cat});
   return out;
@@ -3360,7 +3400,7 @@ const addDays = (d, n) => { const x=new Date(d); x.setDate(x.getDate()+n); retur
 const weekStart = d => addDays(dayStart(d), -((d.getDay()+6)%7));           // lundi
 /* dépenses du quotidien entre deux dates (incluses), tous mois confondus */
 function spendsBetween(a, b){ const end=addDays(b,1), out=[];
-  for(const s of live(S.data.spends)){ const d=new Date(s.at||0); if(d>=a && d<end){ const l=S.data.lines.find(x=>x.id===s.lineId && !x.deleted); if(l) out.push({d, v:-xpf(s), lab:s.merchant||"Dépense", env:l.label}); } }
+  for(const s of live(S.data.spends)){ const d=new Date(s.at||0); if(d>=a && d<end){ const l=liveLine(s.lineId); if(l) out.push({d, v:-xpf(s), lab:s.merchant||"Dépense", env:l.label}); } }
   for(const l of live(S.data.lines)) if(l.src && l.done && l.cat!=="vir" && xpf(l)<0){ const d=lineDate(l); if(d && d>=a && d<end) out.push({d, v:-xpf(l), lab:l.label, env:CAT[l.cat].name}); }
   return out; }
 const sumV = L => L.reduce((t,x)=>t+x.v,0);
@@ -3469,7 +3509,7 @@ function bilanCardHTML(){
 }
 
 /* ================= PRÉLÈVEMENTS COCHÉS AUTOMATIQUEMENT ================= */
-const prefVal = (id, def) => { const p=S.data && S.data.prefs.find(x=>x.id===id && !x.deleted); return p ? p.value : def; };
+const prefVal = (id, def) => { const p=S.data && prefGet(id); return p ? p.value : def; };
 const autoOn = () => !!prefVal("autodone", true);
 /* un prélèvement dont la date est passée (la veille ou avant) est coché tout seul, sauf si tu l'as décoché toi-même */
 function autoCheck(silent){
@@ -3522,7 +3562,7 @@ function bankNow(A, m){
       if(v){ moved+=v; passed.add(l.id); n++; } } }
   // dépenses (Apple Pay, raccourci, saisies) faites ou notées après le solde
   for(const s of live(S.data.spends)){ if(s.m!==m) continue; const when=Math.max(s.at?+new Date(s.at):0, createdAt(s)); if(when<=t0) continue;
-    const l=S.data.lines.find(x=>x.id===s.lineId && !x.deleted); if(!l || passed.has(l.id)) continue;
+    const l=liveLine(s.lineId); if(!l || passed.has(l.id)) continue;
     const acc=s.acc||l.acc||(A===bankAccDefault(m)?A:"");      // sans compte : compté sur le compte principal
     if(acc===A){ moved+=xpf(s); n++; } }
   // paiements par carte pas encore visibles sur le relevé au moment du solde : ils vont passer ensuite
@@ -3532,7 +3572,7 @@ function bankNow(A, m){
 }
 /* paiements récents par carte (Apple Pay, saisies, lignes carte cochées) : la banque met souvent 1 à 3 jours à les afficher */
 function bankPendCands(A, m){ const lim=addDays(dayStart(new Date()),-7), out=[];
-  for(const s of live(S.data.spends)){ const l=S.data.lines.find(x=>x.id===s.lineId && !x.deleted); if(!l || (s.acc||l.acc||A)!==A) continue; const d=new Date(s.at||0); if(d<lim) continue;
+  for(const s of live(S.data.spends)){ const l=liveLine(s.lineId); if(!l || (s.acc||l.acc||A)!==A) continue; const d=new Date(s.at||0); if(d<lim) continue;
     out.push({k:"s:"+s.id, d, v:xpf(s), lab:s.merchant||"Dépense", sub:l.label}); }
   for(const l of [mShift(m,-1),m].filter(monthExists).flatMap(monthLines)){ if(!l.done || isEnv(l) || l.cat==="vir" || (l.acc||A)!==A || xpf(l)>=0 || !(l.mode==="carte" || l.src)) continue;
     const d=lineDate(l); if(!d || d<lim || d>new Date()) continue; out.push({k:"l:"+l.id, d, v:xpf(l), lab:l.label||"Paiement", sub:CAT[l.cat].name}); }
@@ -3680,15 +3720,15 @@ function openClose(m){
 /* ================= MOUVEMENTS ================= */
 function movesOf(m){
   const out=[];
-  for(const s of S.data.spends) if(s.m===m){ const l=S.data.lines.find(x=>x.id===s.lineId);
+  for(const s of S.data.spends) if(s.m===m){ const l=lineById(s.lineId);
     out.push({k:"s", id:s.id, del:!!(s.deleted || (l && l.deleted)), d:new Date(s.at||monthStart(m)), time:!!s.at, lab:s.merchant||"Dépense", sub:l?l.label:"", v:xpf(s), l, cat:l?l.cat:"sor", src:s.src==="manuel"?"saisie":"Apple Pay"}); }
-  for(const l of S.data.lines) if(l.m===m && l.done && !(isEnv(l) && S.data.spends.some(x=>x.lineId===l.id))){
+  for(const l of S.data.lines) if(l.m===m && l.done && !(isEnv(l) && spendLineIds().has(l.id))){
     const d=lineDate(l)||monthStart(m);
     out.push({k:"l", id:l.id, del:!!l.deleted, d, time:false, lab:l.label||"Ligne", sub:l.cat==="vir"?`${l.acc||"?"} → ${l.to||"?"}`:CAT[l.cat].name, v:l.cat==="vir"?-Math.abs(xpf(l)):xpf(l), vir:l.cat==="vir", l, cat:l.cat, src:l.mode?modeLabel(l.mode).toLowerCase():""}); }
   return out.sort((a,b)=>b.d-a.d || (b.time-a.time));
 }
 const mvRow = x => `<div class="mv${x.del?" del":""}" data-mvgo="${x.k}:${x.id}" role="button" tabindex="0"><i style="background:${cc(x.cat)}"></i>
-  <div class="main"><div class="lab">${esc(x.lab)}</div><div class="meta">${x.del?`<b class="mvdel">supprimé</b> · `:""}${esc(fmtD(x.d,{day:"numeric", month:"short"}))}${x.time?" · "+esc(x.d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})):""}${x.sub?" · "+esc(x.sub):""}${x.src?" · "+esc(x.src):""}</div></div>
+  <div class="main"><div class="lab">${esc(x.lab)}</div><div class="meta">${x.del?`<b class="mvdel">supprimé</b> · `:""}${esc(fmtD(x.d,{day:"numeric", month:"short"}))}${x.time?" · "+esc(fmtD(x.d,{hour:"2-digit",minute:"2-digit"})):""}${x.sub?" · "+esc(x.sub):""}${x.src?" · "+esc(x.src):""}</div></div>
   <span class="num${x.v>0?" pos":""}"${x.vir?' style="color:var(--muted)"':""}>${x.vir?fmtF(-x.v):fmtF(x.v,true)}</span></div>`;
 function movesPanel(m, n=8){
   const M=movesOf(m);
@@ -3743,7 +3783,7 @@ function searchAll(q){
     add(l.m, {l, lab:l.label, sub:(l.cat==="vir"?`${l.acc||"?"} → ${l.to||"?"} · `:"")+sub, real, plan, sign});
   }
   for(const s of live(S.data.spends)) if(!seen.has(s.id) && norm(s.merchant).includes(n)){
-    const l=S.data.lines.find(x=>x.id===s.lineId && !x.deleted);
+    const l=liveLine(s.lineId);
     add(s.m, {l, lab:s.merchant, sub:(l?l.label+" · ":"")+fmtWhen(s.at), real:xpf(s), plan:0}); }
   return [...byM.entries()].sort((a,b)=>b[0].localeCompare(a[0]));
 }
