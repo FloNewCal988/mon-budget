@@ -760,6 +760,43 @@ main.slide-l{animation:slideL .26s ease-out} main.slide-r{animation:slideR .26s 
 .itip .itr span{color:var(--muted)}
 .itip .itr.strong b{font-size:15px}
 nav.tabs button{font-size:10.5px}
+/* ---------- nouveautés : changements du mois, abonnements, courbe du solde ---------- */
+.chgt{font-size:12px;font-weight:600;padding:1px 7px;border-radius:99px;white-space:nowrap}
+.chgt.up{color:var(--neg);background:color-mix(in srgb,var(--neg) 12%,transparent)}
+.chgt.down{color:var(--pos);background:color-mix(in srgb,var(--pos) 12%,transparent)}
+.chgp summary{list-style:none;display:flex;align-items:center;gap:10px;cursor:pointer}
+.chgp summary::-webkit-details-marker{display:none}
+.chgh{display:flex;flex-direction:column;flex:1;min-width:0}
+.chgh b{font:700 17px/1.2 var(--display)}
+.chgh span{font-size:13.5px;color:var(--muted)}
+.chgtot{font-weight:700;font-size:16px}
+.chgp .chev{width:9px;height:9px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);margin:0 4px 4px;transition:transform .2s}
+.chgp[open] .chev{transform:rotate(-135deg);margin-bottom:-4px}
+.chgl{margin-top:8px}
+.chgr{display:flex;align-items:center;gap:10px;padding:10px 2px;border-top:1px solid var(--rule);cursor:pointer}
+.chgr:first-child{border-top:0}
+.chgr>i{width:8px;height:8px;border-radius:50%;flex:none}
+.chgr .main{flex:1;min-width:0}.chgr .lab{font-weight:600}
+.subcard{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;cursor:pointer;font:inherit;color:inherit}
+.subt{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;font-size:13.5px;color:var(--muted)}
+.subt b{font:700 17px/1.2 var(--display);color:var(--ink)}
+.subhero{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.subhero>div{background:var(--accent-soft);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column}
+.subhero small{font-size:13px;color:var(--muted)}.subhero b{font:800 24px/1.15 var(--display);letter-spacing:-.02em}
+.subr{display:flex;gap:12px;align-items:center;padding:11px 0;border-top:1px solid var(--rule);cursor:pointer}
+.subr .main{flex:1;min-width:0}.subr .lab{font-weight:600}
+.subr .meta{display:flex;flex-wrap:wrap;gap:6px 10px;font-size:13px;color:var(--muted);margin-top:2px;align-items:center}
+.subr .r{text-align:right;display:flex;flex-direction:column}.subr .r small{font-size:12.5px;color:var(--muted)}
+.subhist{padding:4px 0 10px}
+.shr{display:grid;grid-template-columns:minmax(0,1fr) 92px 92px;gap:8px;align-items:center;font-size:13.5px;padding:3px 0}
+.shr .num{text-align:right}
+.chgp{scroll-margin-top:96px}
+.bkcurve{margin-top:4px}.bkcv-h{font-size:14.5px;margin-bottom:6px}
+.bkcv{position:relative;touch-action:pan-y}.bkcv svg{display:block;overflow:visible}
+.cvtip{margin-top:6px;padding:8px 10px;border-radius:12px;background:var(--paper);font-size:13.5px;display:flex;flex-direction:column;gap:2px}
+.cvtip small{color:var(--muted)}
+.subcard .bk-go{flex:none;font-size:14px;font-weight:600;color:var(--link)}
+.bankcard .bk-t .bklow{font-size:13px;font-weight:600;color:var(--warn)}.bankcard .bk-t .bklow.neg{color:var(--neg)}
 </style>
 </head>
 <body>
@@ -1113,7 +1150,7 @@ const live = arr => (arr||[]).filter(x=>!x.deleted);
    Il ne vit que le temps d'un affichage : vidé à chaque modification (touch, setPref), à chaque render()
    et automatiquement à la fin de la tâche en cours. Rien n'est enregistré, c'est seulement plus rapide. ---- */
 const MEMO = {data:null, sched:false, ms:new Map(), ml:new Map(), ld:new WeakMap(), pref:null, sp:null};
-function resetMemo(){ MEMO.data=S.data; MEMO.sched=false; MEMO.ms.clear(); MEMO.ml.clear(); MEMO.ld=new WeakMap(); MEMO.pref=null; MEMO.sp=null; MEMO.lid=null; MEMO.sli=null; }
+function resetMemo(){ MEMO.data=S.data; MEMO.sched=false; MEMO.ms.clear(); MEMO.ml.clear(); MEMO.ld=new WeakMap(); MEMO.pref=null; MEMO.sp=null; MEMO.lid=null; MEMO.sli=null; MEMO.agg=null; }
 function memo(){ if(MEMO.data!==S.data) resetMemo(); if(!MEMO.sched){ MEMO.sched=true; queueMicrotask(resetMemo); } return MEMO; }
 /* ligne par identifiant (première trouvée, supprimée ou non) ; liveLine : seulement si non supprimée */
 function lineById(id){ const M=memo(); if(!M.lid){ M.lid=new Map(); for(const l of S.data.lines) if(!M.lid.has(l.id)) M.lid.set(l.id,l); } return M.lid.get(id); }
@@ -1651,7 +1688,7 @@ function lineHTML(l){
   else if(sp.length && v<0){ const t=spentOf(l.id), pct=Math.min(100, t/v*100), over=t<v;
     const ab = n => fmtF(Math.abs(n));
     env=`<div class="env"><div class="envbar"><div style="width:${pct.toFixed(1)}%;${over?"background:var(--neg)":`background:${cc(l.cat)}`}"></div></div>${ab(t)} dépensés sur ${ab(v)}, ${over?`<b class="neg">dépassé de ${ab(v-t)}</b>`:`<b>reste ${ab(t-v)}</b>`}</div>`; }
-  const meta = [dayInfo(l), accPill(l.acc), themeTag(themeOf(l)), l.mode?modeIcon(l.mode):"", varInfo(l), sp.length?`<span>${sp.length} paiement${sp.length>1?"s":""}</span>`:""].filter(Boolean).join("");
+  const meta = [dayInfo(l), accPill(l.acc), themeTag(themeOf(l)), l.mode?modeIcon(l.mode):"", varInfo(l), chgTag(l), sp.length?`<span>${sp.length} paiement${sp.length>1?"s":""}</span>`:""].filter(Boolean).join("");
   return `<div class="ln${l.done?" done":""}${envL?" isenv":""}">
     ${envL ? `<button class="qadd" style="--cc:${cc(l.cat)}" data-qadd="${l.id}" aria-label="Ajouter une dépense sur ${esc(l.label)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 6v12M6 12h12"/></svg></button>`
       : `<button class="chk${l.done?" on":""}" style="--cc:${cc(l.cat)}" data-done="${l.id}" aria-pressed="${l.done}" aria-label="${esc(l.label||"Ligne")} : ${l.done?"passé":"à passer"}">${CHECK}</button>`}
@@ -1757,7 +1794,7 @@ function renderMonth(){
   const C = calc(m);
   $("monthBody").innerHTML = (()=>{ const L=[tokenWarnHTML(), varPendingHTML(), pendingBanner(), closeBannerHTML(), bilanCardHTML()].filter(Boolean); return L.length>1 ? `<div class="todo"><div class="todoh">À faire</div>${L.join("")}</div>` : L.join(""); })() + `
     <div class="topgrid">
-      <div>${accSelHTML(m)}${(()=>{ const A=viewAcc(m), CA=A?calc(m,A):C; return heroHTML(m, CA, A)+progressHTML(CA); })()}${bankCardHTML(m)}${upcomingHTML(m)}${envCardsHTML(m)}${filterHTML()}</div>
+      <div>${accSelHTML(m)}${(()=>{ const A=viewAcc(m), CA=A?calc(m,A):C; return heroHTML(m, CA, A)+progressHTML(CA); })()}${bankCardHTML(m)}${upcomingHTML(m)}${envCardsHTML(m)}${chgPanelHTML(m)}${filterHTML()}</div>
       <div class="desk">${accountsPanel(C)}${movesPanel(m)}</div>
     </div>
     <div class="mgrid">
@@ -1765,7 +1802,7 @@ function renderMonth(){
       <div>${CATS.filter(c=>c.col==="R").map(c=>groupHTML(c,C)).join("")}<div class="desk">${themesPanel(m)}${catsPanel(C)}</div></div>
     </div>
     ${(()=>{ const E=CATS.filter(c=>!C.L.some(l=>l.cat===c.k)); return E.length ? `<div class="emptycats"><span>Catégories vides :</span>${E.map(c=>`<button class="chip" data-add="${c.k}" style="--cc:${cc(c.k)}"><i style="background:${cc(c.k)}"></i>+ ${esc(c.name)}</button>`).join("")}</div>` : ""; })()}
-    <div class="mfoot"><button class="linkbtn" data-cal="${m}">Calendrier du mois</button><button class="linkbtn" id="monthAlerts">Alertes Calendrier</button><button class="linkbtn" id="monthOpts">Options du mois</button></div>`;
+    <div class="mfoot"><button class="linkbtn" data-cal="${m}">Calendrier du mois</button><button class="linkbtn" id="monthAlerts">Alertes Calendrier</button><button class="linkbtn" data-subs="1">Abonnements</button><button class="linkbtn" data-export="m">Exporter</button><button class="linkbtn" id="monthOpts">Options du mois</button></div>`;
   $("monthAlerts").onclick = ()=>openAlerts(m);
   $("monthOpts").onclick = ()=>monthOptions(m);
 }
@@ -1776,6 +1813,8 @@ function monthOptions(m){
       <button id="oBilan">Bilan du mois<span class="hint">résumé à lire ou partager</span></button>
       <button id="oClose">Fin du mois<span class="hint">mettre le reste de côté</span></button>
       <button id="oBank">Comparer avec ma banque<span class="hint">solde réel</span></button>
+      <button id="oExport">Exporter vers un tableur<span class="hint">Excel, Numbers</span></button>
+      <button id="oSubs">Mes abonnements<span class="hint">coût par mois et par an</span></button>
       <button id="oPeriod">Date de paie<span class="hint">${esc(fmtD(monthStart(m)))}</span></button>
       <button id="oUncheck">Tout décocher<span class="hint">remet toutes les lignes « à passer »</span></button>
       <button id="oDelete" style="color:var(--neg)">Supprimer ce mois<span class="hint">efface toutes ses lignes</span></button>
@@ -1784,6 +1823,8 @@ function monthOptions(m){
     bd.querySelector("#oBilan").onclick=()=>{ close(); setTimeout(()=>openBilan("mois", m), 50); };
     bd.querySelector("#oClose").onclick=()=>{ close(); setTimeout(()=>openClose(m), 50); };
     bd.querySelector("#oBank").onclick=()=>{ close(); setTimeout(()=>openBank(), 50); };
+    bd.querySelector("#oExport").onclick=()=>{ close(); setTimeout(()=>openExport("m"), 50); };
+    bd.querySelector("#oSubs").onclick=()=>{ close(); setTimeout(()=>openSubs(), 50); };
     bd.querySelector("#oPeriod").onclick=()=>{ close(); setTimeout(()=>openPeriod(m), 50); };
     bd.querySelector("#oUncheck").onclick=()=>{ const now=Date.now(), ch=monthLines(m).filter(l=>l.done);
       ch.forEach(l=>{ l.done=false; if(l.mode==="prelevement") l.noAuto=true; l.updatedAt=now; }); touch(); close(); render();
@@ -2579,7 +2620,8 @@ function renderYear(){
       ${ms.map(m=>{ const C=Cmap[m]; return `<div class="yr" data-month="${m}"><span class="m">${esc(monthName(m))}</span><span class="c c-inc num pos">${fmtF(C.inc)}</span><span class="c num">${fmtF(C.exp)}</span><span class="c num${C.restant<0?" neg":""}" style="font-weight:700">${fmtF(C.restant)}</span></div>`; }).join("")}
       <div class="yr" style="cursor:default"><span class="m">Total</span><span class="c c-inc num pos">${fmtF(sum("inc"))}</span><span class="c num">${fmtF(sum("exp"))}</span><span class="c num" style="font-weight:700">${fmtF(sum("restant"))}</span></div>
     </div></div>
-    <div class="hint" style="text-align:center">Touche un mois pour l'ouvrir. « Reste » est hors exceptionnel, comme dans ton Excel.</div>`;
+    <div class="hint" style="text-align:center">Touche un mois pour l'ouvrir. « Reste » est hors exceptionnel, comme dans ton Excel.</div>
+    <div class="mfoot"><button class="linkbtn" data-export="y${esc(y)}">Exporter ${esc(y)} vers un tableur</button><button class="linkbtn" data-subs="1">Abonnements</button></div>`;
 }
 
 /* ================= INDICATEURS ================= */
@@ -2640,7 +2682,7 @@ function renderIndic(){
   const E=Object.values(env).sort((a,b)=>b.plan-a.plan), ePlan=E.reduce((t,e)=>t+e.plan,0), eSpent=E.reduce((t,e)=>t+e.spent,0);
   const per = ms.length>1 ? `sur ${n} mois (${esc(mLabel(ms[0]))} → ${esc(mLabel(ms[n-1]))})` : `en ${esc(mLabel(ms[0]))}`;
   const envMsg = A && anyEnv() ? `Aucune enveloppe sur le compte ${esc(A)}. Choisis « Tous les comptes » pour les voir.` : `Marque tes enveloppes (Repas midi, Courses…) dans Réglages pour suivre ici ce que tu dépenses par rapport au prévu.`;
-  body.innerHTML = tabs + filters + `
+  body.innerHTML = tabs + filters + subsCardHTML() + `
     <div class="hint" style="margin:8px 2px 12px">${A?`Compte ${esc(A)}, `:""}${per}.${missTxt} Touche un graphique pour voir le détail.</div>
     <div class="kgrid">
       <div class="kt"><div class="kk">Reste à vivre moyen</div><div class="kv num${rest<0?" neg":""}">${fmtF(rest/n)}</div><div class="ks">par mois</div></div>
@@ -3582,10 +3624,10 @@ function bankCardHTML(m){
   if(m!==thisMonth() || !monthLines(m).length) return "";
   const A=bankAccDefault(m); if(!A) return "";
   const N=bankNow(A, m), en=monthEnd(m);
-  if(N){ const b=N.b, end=bankEnd(A, m, N.now);
+  if(N){ const b=N.b, end=bankEnd(A, m, N.now), SR=bankSeries(A, m, N.now), low=SR && SR.min.v<Math.min(end, N.now)-500 ? SR.min : null;
     const old = (Date.now()-new Date(b.at))/86400000 > 4;
     return `<button class="bankcard" data-bank="${esc(A)}"><span class="bk-ic">${BANK_ICON}</span>
-      <span class="bk-t"><span class="bk-two"><span><small>${esc(A)} aujourd'hui</small><b class="num${N.now<0?" neg":""}">≈ ${fmtF(N.now)}</b></span><span><small>le ${esc(fmtD(en))}</small><b class="num${end<0?" neg":""}">${fmtF(end)}</b></span></span><span>D'après ton solde de ${fmtF(b.v)} du ${esc(fmtD(new Date(b.at)))} à ${esc(new Date(b.at).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}))}${N.n?`, puis ${N.n} mouvement${N.n>1?"s":""} (${fmtF(N.moved,true)})`:", aucun mouvement depuis"}${old?" · à mettre à jour":""}</span></span><span class="bk-go">${old?"Mettre à jour":"Modifier"}</span></button>`;
+      <span class="bk-t"><span class="bk-two"><span><small>${esc(A)} aujourd'hui</small><b class="num${N.now<0?" neg":""}">≈ ${fmtF(N.now)}</b></span><span><small>le ${esc(fmtD(en))}</small><b class="num${end<0?" neg":""}">${fmtF(end)}</b></span></span>${low?`<span class="bklow${low.v<0?" neg":""}">${low.v<0?"Découvert":"Point le plus bas"} le ${esc(fmtD(low.d))} : ${fmtF(low.v)}</span>`:""}<span>D'après ton solde de ${fmtF(b.v)} du ${esc(fmtD(new Date(b.at)))} à ${esc(new Date(b.at).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}))}${N.n?`, puis ${N.n} mouvement${N.n>1?"s":""} (${fmtF(N.moved,true)})`:", aucun mouvement depuis"}${old?" · à mettre à jour":""}</span></span><span class="bk-go">${old?"Mettre à jour":"Modifier"}</span></button>`;
   }
   return `<button class="bankcard" data-bank="${esc(A)}"><span class="bk-ic">${BANK_ICON}</span>
     <span class="bk-t"><b>Comparer avec ma banque</b><span>Tape ton solde ${esc(A)} : l'app te dit ce qu'il restera le ${esc(fmtD(en))} et ce qui n'est pas encore coché.</span></span><span class="bk-go">Vérifier</span></button>`;
@@ -3652,7 +3694,10 @@ function openBank(A0){
           ${lateNoEnv.length?row("late","Pas encore coché", lateSum, lateNoEnv):""}
           ${it.length?`<div class="hint">Touche une ligne pour voir le détail.</div>`:""}
           ${end==null?`<div class="hint">Tape ton solde pour voir ce qu'il restera.</div>`:`<div class="bkend${end<0?" neg":""}"><span>Il restera sur ${esc(A)}</span><b class="num">${fmtF(end)}</b><small>la veille de la prochaine paie, si tout se passe comme prévu</small></div>`}
-        </section>`;
+        </section>
+        ${(()=>{ const st = isNaN(n) ? EST : n+pendSum(); if(st==null) return ""; const SR=bankSeries(A, m, st); q("#bkOut")._sr=SR;
+          return SR && SR.pts.length>1 ? `<section class="sec"><div class="sh">Ton solde ${esc(A)} jour par jour</div>${bankCurveHTML(SR)}</section>` : ""; })()}`;
+      drawBankCurve(q("#bkOut").querySelector("[data-series]"), q("#bkOut")._sr);
       return end;
     }
     q("#bkAcc").addEventListener("click", e=>{ const b=e.target.closest(".chip"); if(!b) return; A=b.dataset.v; q("#bkAcc").querySelectorAll(".chip").forEach(x=>x.classList.toggle("on", x===b)); fill(); draw(); cmpDraw(); logDraw(); });
@@ -3714,6 +3759,181 @@ function openClose(m){
       const rec={id:uid(), label:"Reste de "+monthName(m), amt:n, cur:"XPF", date:new Date().toLocaleDateString("fr-FR"), at:new Date().toISOString(), acc:savAccounts()[0]||"", proj:p.id, ord:now, updatedAt:now};
       S.data.savings.push(rec); setPref("close:"+m, {done:true, amt:n, proj:p.id}); touch(); close(); render();
       toast(`${fmtF(n)} mis de côté pour « ${p.name} »`, {label:"Annuler", fn:()=>{ rec.deleted=true; rec.updatedAt=Date.now(); const c=S.data.prefs.find(x=>x.id==="close:"+m); if(c){ c.deleted=true; c.updatedAt=Date.now(); } touch(); render(); }}); };
+  });
+}
+
+/* ================= CHANGEMENTS D'UN MOIS À L'AUTRE ================= */
+/* lignes regroupées par catégorie + motif (les virements entre comptes ne changent pas le reste à vivre : ignorés) */
+const cmpKey = l => l.cat+"|"+norm(l.label);
+function monthAgg(m){
+  const M=memo(); M.agg ||= new Map(); let A=M.agg.get(m); if(A) return A;
+  A=new Map(); for(const l of monthLines(m)){ if(l.cat==="vir" || !norm(l.label)) continue; const k=cmpKey(l), a=A.get(k) || {label:l.label, cat:l.cat, v:0, l}; a.v+=xpf(l); A.set(k,a); }
+  M.agg.set(m,A); return A;
+}
+/* mois de comparaison : le mois précédent (ou le dernier mois avec un budget avant lui) / le même mois l'an dernier */
+function cmpRef(m, kind){
+  if(kind==="an"){ const r=mShift(m,-12); return monthLines(r).length ? r : null; }
+  const prev=allMonths().filter(x=>x<m && monthLines(x).length); return prev.length ? prev[prev.length-1] : null;
+}
+function monthDiff(m, ref){
+  const A=monthAgg(m), B=monthAgg(ref), out=[];
+  for(const [k,a] of A){ const b=B.get(k);
+    if(!b){ if(Math.round(a.v)) out.push({k, label:a.label, cat:a.cat, now:a.v, before:null, d:a.v, type:"new", l:a.l}); }
+    else if(Math.abs(a.v-b.v)>=100) out.push({k, label:a.label, cat:a.cat, now:a.v, before:b.v, d:a.v-b.v, type:"chg", l:a.l}); }
+  for(const [k,b] of B) if(!A.has(k) && Math.round(b.v)) out.push({k, label:b.label, cat:b.cat, now:null, before:b.v, d:-b.v, type:"gone"});
+  return out.sort((x,y)=>Math.abs(y.d)-Math.abs(x.d));
+}
+/* petite étiquette sur une ligne dont le montant a changé depuis le mois précédent */
+function chgTag(l){
+  if(l.cat==="vir" || isEnv(l)) return "";
+  const ref=cmpRef(l.m); if(!ref) return "";
+  const a=monthAgg(l.m).get(cmpKey(l)), b=monthAgg(ref).get(cmpKey(l)); if(!a || !b || a.l!==l) return "";
+  const d=a.v-b.v; if(Math.abs(d)<100) return "";
+  const worse=d<0; return `<span class="chgt ${worse?"up":"down"}" title="Par rapport à ${esc(monthName(ref))}">${worse?"↑":"↓"} ${esc(fmtF(Math.abs(d)))} vs ${esc(MOIS_C[Number(ref.slice(5))-1])}</span>`;
+}
+function chgPanelHTML(m){
+  const kinds=[["mois","Mois dernier"],["an","Il y a un an"]].filter(([k])=>cmpRef(m,k));
+  if(!kinds.length) return "";
+  const kind = kinds.some(([k])=>k===ui.chgRef) ? ui.chgRef : kinds[0][0], ref=cmpRef(m,kind), D=monthDiff(m, ref);
+  const tot=D.reduce((t,x)=>t+x.d,0);
+  const row = x => { const ab=v=>fmtF(Math.abs(v));
+    const what = x.type==="new" ? `<span class="hint" style="margin:0">nouveau · ${ab(x.now)}</span>` : x.type==="gone" ? `<span class="hint" style="margin:0">plus là · était ${ab(x.before)}</span>` : `<span class="hint" style="margin:0">${ab(x.before)} → ${ab(x.now)}</span>`;
+    return `<div class="chgr"${x.l?` data-edit="${x.l.id}" role="button"`:""}><i style="background:${cc(x.cat)}"></i><div class="main"><div class="lab">${esc(x.label)}</div>${what}</div><b class="num ${x.d<0?"neg":"pos"}">${fmtF(x.d,true)}</b></div>`; };
+  return `<details class="panel chgp"${ui.chgOpen?" open":""} id="chgBox"><summary><span class="chgh"><b>Ce qui change</b><span>${D.length?`${D.length} différence${D.length>1?"s":""} avec ${esc(mLabel(ref))}`:`Rien de différent de ${esc(mLabel(ref))}`}</span></span>${D.length?`<span class="num chgtot ${tot<0?"neg":"pos"}">${fmtF(tot,true)}</span>`:""}<span class="chev"></span></summary>
+    ${kinds.length>1?`<div class="seg" style="margin:12px 0 4px">${kinds.map(([k,n])=>`<button data-chgref="${k}" class="${k===kind?"on":""}">${n}</button>`).join("")}</div>`:""}
+    ${D.length?`<div class="chgl">${D.map(row).join("")}</div><div class="hint">Effet sur ton reste à vivre, ligne par ligne (en rouge : ce qui te coûte plus). Touche une ligne pour la modifier.</div>`:`<div class="hint">Mêmes lignes et mêmes montants qu'en ${esc(monthName(ref))}.</div>`}
+  </details>`;
+}
+
+/* ================= ABONNEMENTS ET CHARGES FIXES ================= */
+/* une charge fixe qui revient au moins 3 mois sur les 6 derniers mois avec un budget */
+function subsList(){
+  const cur=thisMonth(), ms=allMonths().filter(m=>m<=cur && monthLines(m).length).slice(-12);
+  if(ms.length<2) return {list:[], ms};
+  const recent=ms.slice(-6), last=ms[ms.length-1], by=new Map();
+  for(const m of ms) for(const [k,a] of monthAgg(m)){ if(a.cat!=="fix" || a.v>=0 || isEnv(a.l)) continue;
+    const s=by.get(k) || {k, label:a.label, l:a.l, hist:[]}; s.hist.push({m, v:-a.v}); s.l=a.l; s.label=a.label; by.set(k,s); }
+  const list=[];
+  for(const s of by.values()){
+    const n=s.hist.filter(h=>recent.includes(h.m)).length; if(n<Math.min(3,recent.length)) continue;
+    const h=s.hist, now=h[h.length-1], first=h[0];
+    let since=null; for(let i=h.length-1;i>0;i--) if(Math.abs(h[i].v-h[i-1].v)>=100){ since={m:h[i].m, d:h[i].v-h[i-1].v}; break; }
+    list.push({...s, now:now.v, first:first.v, firstM:first.m, since, active:now.m===last, endM:now.m, acc:s.l.acc, mode:s.l.mode, varb:isVar(s.l)});
+  }
+  list.sort((a,b)=>b.now-a.now);
+  return {list, ms, last};
+}
+function subsCardHTML(){
+  const {list}=subsList(), A=list.filter(x=>x.active); if(!A.length) return "";
+  const tot=A.reduce((t,x)=>t+x.now,0), up=A.filter(x=>x.since && x.since.d>0);
+  return `<button class="panel subcard" data-subs="1"><span class="subt"><b>Mes abonnements et charges fixes</b><span>${A.length} chaque mois · ${fmtF(tot)} par mois, soit ${fmtF(tot*12)} par an</span>${up.length?`<span class="neg">${up.length} en hausse : ${esc(up.slice(0,3).map(x=>x.label).join(", "))}${up.length>3?"…":""}</span>`:""}</span><span class="bk-go">Voir</span></button>`;
+}
+function openSubs(){
+  const {list, ms}=subsList(), A=list.filter(x=>x.active), G=list.filter(x=>!x.active);
+  const tot=A.reduce((t,x)=>t+x.now,0), upT=A.filter(x=>x.since && x.since.d>0).reduce((t,x)=>t+x.since.d,0);
+  const row = x => `<div class="subr" data-subline="${esc(x.k)}"><div class="main"><div class="lab">${esc(x.label)}${x.varb?` <span class="hint" style="margin:0">(variable)</span>`:""}</div>
+      <div class="meta">${accPill(x.acc)}${x.mode?modeIcon(x.mode):""}${x.since?`<span class="${x.since.d>0?"neg":"pos"}">${x.since.d>0?"↑":"↓"} ${fmtF(Math.abs(x.since.d))} depuis ${esc(monthName(x.since.m))}</span>`:`<span>depuis ${esc(mLabel(x.firstM))}</span>`}</div></div>
+      <div class="r"><b class="num">${fmtF(x.now)}</b><small class="num">${fmtF(x.now*12)} / an</small></div></div>`;
+  modal(`<h2>Abonnements et charges fixes</h2><div class="sub" style="text-transform:none">D'après tes ${ms.length} derniers mois</div>
+    <div class="subhero"><div><small>Chaque mois</small><b class="num">${fmtF(tot)}</b></div><div><small>Sur un an</small><b class="num">${fmtF(tot*12)}</b></div></div>
+    ${upT?`<div class="alert" style="margin-top:10px">Les hausses de prix te coûtent ${fmtF(upT)} de plus par mois, soit ${fmtF(upT*12)} par an.</div>`:""}
+    <section class="sec"><div class="sh">En cours (${A.length})</div>${A.length?A.map(row).join(""):`<div class="hint">Aucune charge fixe régulière.</div>`}</section>
+    ${G.length?`<section class="sec"><div class="sh">Arrêtés</div>${G.map(x=>`<div class="subr"><div class="main"><div class="lab">${esc(x.label)}</div><div class="meta"><span>dernière fois en ${esc(mLabel(x.endM))}</span></div></div><div class="r"><b class="num" style="color:var(--muted)">${fmtF(x.now)}</b><small class="num">${fmtF(x.now*12)} / an économisés</small></div></div>`).join("")}</section>`:""}
+    <div class="hint">Une charge fixe compte comme abonnement quand elle revient au moins 3 mois sur 6. Touche une ligne pour voir son évolution.</div>
+    <div class="actions sticky"><span class="spacer"></span><button class="btn" id="subOk">Fermer</button></div>`,
+  (bd, close)=>{
+    bd.querySelector("#subOk").onclick=close;
+    bd.addEventListener("click", e=>{ const r=e.target.closest("[data-subline]"); if(!r) return; const x=list.find(s=>s.k===r.dataset.subline); if(!x) return;
+      const nx=r.nextElementSibling; if(nx && nx.classList.contains("subhist")){ nx.remove(); return; }
+      const H=x.hist, steps=H.filter((h,i)=>!i || Math.abs(h.v-H[i-1].v)>=100), mL=h=>`${capF(MOIS_C[Number(h.m.slice(5))-1])} ${h.m.slice(0,4)}`;
+      const txt = steps.length===1 ? `<div class="hint" style="margin:0">Même montant depuis ${esc(mL(H[0]).toLowerCase())}, sur ${H.length} mois.</div>`
+        : steps.map((h,i)=>{ const d=i?h.v-steps[i-1].v:0; return `<div class="shr"><span>${esc(mL(h))}</span><span class="num">${fmtF(h.v)}</span><span class="num ${d>0?"neg":d<0?"pos":""}">${i?fmtF(d,true):"départ"}</span></div>`; }).join("");
+      r.insertAdjacentHTML("afterend", `<div class="subhist">${txt}</div>`); });
+  });
+}
+
+/* ================= SOLDE JOUR PAR JOUR JUSQU'À LA PAIE ================= */
+/* à partir d'un solde de départ aujourd'hui : chaque ligne pas encore passée tombe à sa date,
+   les enveloppes sont étalées jour par jour, ce qui est en retard est compté aujourd'hui */
+function bankSeries(A, m, start){
+  const t=dayStart(new Date()), en=monthEnd(m), n=Math.round((en-t)/864e5)+1; if(n<1) return null;
+  const delta=Array(n).fill(0), ev=Array.from({length:n},()=>[]);
+  for(const x of bankItems(A, m)){
+    if(x.env){ for(let i=0;i<n;i++) delta[i]+=x.v/n; continue; }
+    const d=x.l.cat==="sal" ? monthStart(m) : lineDate(x.l); let i=d ? Math.round((dayStart(d)-t)/864e5) : 0; i=Math.max(0, Math.min(n-1, i));
+    delta[i]+=x.v; ev[i].push(x); }
+  let v=start, min=null; const pts=delta.map((dv,i)=>{ v+=dv; const p={d:addDays(t,i), v, ev:ev[i]}; if(!min || p.v<min.v) min=p; return p; });
+  return {pts, min, start, end:v};
+}
+function bankCurveHTML(S_){
+  if(!S_ || S_.pts.length<2) return "";
+  const neg=S_.min.v<0, mi=S_.min;
+  return `<div class="bkcurve"><div class="bkcv-h">${neg?`<b class="neg">Découvert prévu le ${esc(fmtD(mi.d))} : ${fmtF(mi.v)}</b>`:`<span>Point le plus bas : <b class="num">${fmtF(mi.v)}</b> le ${esc(fmtD(mi.d))}</span>`}</div>
+    <div class="bkcv" data-series="1"></div><div class="hint" style="margin-top:4px">Les dépenses d'enveloppes sont réparties jour par jour. Touche la courbe pour le détail.</div></div>`;
+}
+function drawBankCurve(el, S_){
+  if(!el || !S_) return;
+  const W=Math.max(260, Math.round(el.clientWidth||300)), H=150, L=6, R=6, T=14, B=20, P=S_.pts, n=P.length;
+  const vals=[S_.start, ...P.map(p=>p.v)], max=Math.max(0,...vals), min=Math.min(0,...vals), span=(max-min)||1;
+  const x=i=>L+(W-L-R)*(i/(n-1||1)), y=v=>T+(H-T-B)*(1-(v-min)/span);
+  const pts=P.map((p,i)=>`${x(i).toFixed(1)},${y(p.v).toFixed(1)}`);
+  const area=`M${x(0)},${y(0)} L${pts.join(" L")} L${x(n-1)},${y(0)} Z`;
+  const mi=P.indexOf(S_.min), lbl=i=>fmtD(P[i].d,{day:"numeric", month:"short"});
+  el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Solde prévu jour par jour">
+    <defs><clipPath id="cvPos"><rect x="0" y="0" width="${W}" height="${y(0)}"/></clipPath><clipPath id="cvNeg"><rect x="0" y="${y(0)}" width="${W}" height="${H}"/></clipPath></defs>
+    <path d="${area}" fill="var(--accent)" opacity=".14" clip-path="url(#cvPos)"/><path d="${area}" fill="var(--neg)" opacity=".18" clip-path="url(#cvNeg)"/>
+    ${min<0?`<line x1="${L}" x2="${W-R}" y1="${y(0)}" y2="${y(0)}" stroke="var(--muted)" stroke-dasharray="3 3" stroke-width="1"/>`:""}
+    <polyline points="${pts.join(" ")}" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linejoin="round"/>
+    <circle cx="${x(mi)}" cy="${y(S_.min.v)}" r="4.5" fill="${S_.min.v<0?"var(--neg)":"var(--accent)"}" stroke="var(--surface)" stroke-width="2"/>
+    <text x="${L}" y="${H-5}" font-size="11" fill="var(--muted)">${esc(lbl(0))}</text><text x="${W-R}" y="${H-5}" font-size="11" fill="var(--muted)" text-anchor="end">${esc(lbl(n-1))}</text>
+    <line id="cvCur" x1="0" x2="0" y1="${T}" y2="${H-B}" stroke="var(--ink)" stroke-width="1" opacity="0"/>
+  </svg><div class="cvtip hidden"></div>`;
+  const svg=el.querySelector("svg"), tip=el.querySelector(".cvtip"), cur=el.querySelector("#cvCur");
+  const show=cx=>{ const r=svg.getBoundingClientRect(), px=(cx-r.left)/r.width*W, i=Math.max(0,Math.min(n-1,Math.round((px-L)/((W-L-R)/(n-1||1))))), p=P[i];
+    cur.setAttribute("x1",x(i)); cur.setAttribute("x2",x(i)); cur.setAttribute("opacity",".35");
+    tip.classList.remove("hidden"); tip.innerHTML=`<b>${esc(capF(fmtD(p.d,{weekday:"long", day:"numeric", month:"long"})))}</b><span class="num${p.v<0?" neg":""}">${fmtF(p.v)}</span>${p.ev.map(e=>`<small>${esc(e.l.label||"Ligne")} ${fmtF(e.v,true)}</small>`).join("")}`; };
+  svg.addEventListener("pointermove", e=>show(e.clientX)); svg.addEventListener("pointerdown", e=>show(e.clientX));
+}
+
+/* ================= EXPORT TABLEUR (CSV pour Excel ou Numbers) ================= */
+function csvCell(c){ c=String(c??""); return /[;"\r\n]/.test(c) ? '"'+c.replace(/"/g,'""')+'"' : c; }
+function csvLines(ms){
+  const R=[["Budget","Date","Catégorie","Motif","Montant (F)","Montant saisi","Devise","Compte","Vers le compte","Mode","Passé","Dépensé sur la ligne (F)","Thème"]];
+  for(const m of ms) for(const l of monthLines(m)){ const d=lineDate(l), sp=lineSpends(l.id), th=themeOf(l);
+    R.push([mLabel(m), d?d.toLocaleDateString("fr-FR"):"", CAT[l.cat].name, l.label||"", Math.round(l.cat==="vir"?-Math.abs(xpf(l)):xpf(l)), String(l.amt).replace(".",","), l.cur==="EUR"?"€":"F", l.acc||"", l.to||"", modeLabel(l.mode), l.done?"oui":"non", sp.length?Math.round(-spentOf(l.id)):"", th?th.name:""]); }
+  return R;
+}
+function csvSpends(ms){
+  const set=new Set(ms), R=[["Budget","Date","Heure","Où","Ligne du budget","Montant (F)","Montant saisi","Devise","Compte","Source"]];
+  for(const s of live(S.data.spends).filter(s=>set.has(s.m)).sort((a,b)=>(a.at||"").localeCompare(b.at||""))){ const l=liveLine(s.lineId); if(!l) continue; const d=new Date(s.at||monthStart(s.m));
+    R.push([mLabel(s.m), d.toLocaleDateString("fr-FR"), s.at?d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}):"", s.merchant||"", l.label||"", Math.round(-xpf(s)), String(Math.abs(s.amt)).replace(".",","), s.cur==="EUR"?"€":"F", s.acc||l.acc||"", s.src==="manuel"?"saisie":"Apple Pay"]); }
+  return R;
+}
+const csvText = R => "﻿"+R.map(r=>r.map(csvCell).join(";")).join("\r\n");
+function openExport(scope0){
+  const ms=allMonths(), years=[...new Set(ms.map(m=>m.slice(0,4)))].reverse();
+  modal(`<h2>Exporter vers un tableur</h2><div class="sub" style="text-transform:none">Fichier CSV, lisible par Excel et Numbers</div>
+    <section class="sec"><div class="sh">Période</div><div class="chips" id="exP">
+      <button class="chip on" data-v="m">${esc(capF(mLabel(ui.month)))}</button>${years.map(y=>`<button class="chip" data-v="y${y}">Année ${y}</button>`).join("")}<button class="chip" data-v="all">Tout</button></div></section>
+    <section class="sec"><div class="sh">Contenu</div><div class="seg" id="exK"><button data-v="l" class="on">Lignes du budget</button><button data-v="s">Paiements</button></div>
+      <div class="hint" id="exInfo"></div></section>
+    <div class="hint">Le fichier n'est pas chiffré : garde-le en lieu sûr.</div>
+    <div class="actions sticky"><button class="linkbtn" id="exCopy">Copier</button><span class="spacer"></span><button class="linkbtn" id="exCancel">Annuler</button><button class="btn" id="exGo">Exporter</button></div>`,
+  (bd, close)=>{
+    const q=x=>bd.querySelector(x), kind=segBind(bd,"exK"); let P=scope0||"m";
+    q("#exP").querySelectorAll(".chip").forEach(b=>b.classList.toggle("on", b.dataset.v===P));
+    const months=()=>P==="m"?[ui.month]:P==="all"?ms:ms.filter(m=>m.startsWith(P.slice(1)));
+    const rows=()=>kind()==="s"?csvSpends(months()):csvLines(months());
+    const name=()=>`Budget ${P==="m"?ui.month:P==="all"?"complet":P.slice(1)}${kind()==="s"?" - paiements":""}.csv`;
+    const info=()=>{ const n=rows().length-1; q("#exInfo").textContent=`${n} ligne${n>1?"s":""} dans le fichier.`; };
+    q("#exP").addEventListener("click", e=>{ const b=e.target.closest(".chip"); if(!b) return; P=b.dataset.v; q("#exP").querySelectorAll(".chip").forEach(x=>x.classList.toggle("on", x===b)); info(); });
+    q("#exK").addEventListener("click", ()=>setTimeout(info)); info();
+    q("#exCancel").onclick=close;
+    q("#exCopy").onclick=async()=>{ try{ await navigator.clipboard.writeText(rows().map(r=>r.map(c=>String(c??"").replace(/[\t\r\n]/g," ")).join("\t")).join("\n")); toast("Copié : colle-le dans Excel ou Numbers"); }catch(e){ toast("Copie impossible sur cet appareil"); } };
+    q("#exGo").onclick=async()=>{ const blob=new Blob([csvText(rows())], {type:"text/csv;charset=utf-8"}), fn=name();
+      try{ const f=new File([blob], fn, {type:"text/csv"}); if(navigator.canShare && navigator.canShare({files:[f]}) && /iPhone|iPad|Android/i.test(navigator.userAgent)){ await navigator.share({files:[f], title:fn}); close(); return; } }catch(e){ if(e && e.name==="AbortError") return; }
+      const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=fn; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+      close(); toast("Fichier « "+fn+" » créé"); };
   });
 }
 
@@ -4185,6 +4405,7 @@ document.addEventListener("change", e=>{ const tk=e.target.closest && e.target.c
   if(h && S.data){ const off=holOff().filter(k=>k!==h.dataset.hol); if(!h.checked) off.push(h.dataset.hol); setPref("holoff", off); touch(); render(); return; }
   const el=e.target.closest && e.target.closest("[data-envu]"); if(!el || !S.data) return;
   setPref("envu:"+norm(el.dataset.envu), el.value); touch(); toast(`${el.dataset.envu} : ${ENV_UNITS.find(x=>x[0]===el.value)[1].toLowerCase()}`); });
+document.addEventListener("toggle", e=>{ if(e.target && e.target.id==="chgBox") ui.chgOpen=e.target.open; }, true);
 document.addEventListener("click", e=>{
   const t=e.target; let el;
   if(!S.data) return;
@@ -4196,6 +4417,9 @@ document.addEventListener("click", e=>{
   if(el=t.closest("[data-loanpick]")){ ui.loanId=el.dataset.loanpick; render(); return; }
   if(el=t.closest("[data-loanyear]")){ ui.loanYear=Number(el.dataset.loanyear); render(); return; }
   if(el=t.closest("[data-cal]")) return openCalendar(el.dataset.cal);
+  if(el=t.closest("[data-subs]")) return openSubs();
+  if(el=t.closest("[data-export]")) return openExport(el.dataset.export);
+  if(el=t.closest("[data-chgref]")){ e.preventDefault(); ui.chgRef=el.dataset.chgref; ui.chgOpen=true; render(); return; }
   if(el=t.closest("[data-tokhelp]")) return openTokenHelp(el.dataset.tokhelp);
   if(el=t.closest("[data-bilan]")){ const k=el.dataset.bilan, r=el.dataset.bref||""; ui.seenB=ui.seenB||{};
     if(el.classList.contains("bilcard")){ ui.seenB[k==="mois"?"m"+r:"w"+isoDate(weekStart(new Date()))]=true; saveUI(); render(); }
